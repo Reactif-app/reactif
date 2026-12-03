@@ -177,6 +177,14 @@ export class SoundController {
         // ignore volume update errors
       }
     }
+
+    for (const player of this.tickPool) {
+      try {
+        player.volume = this.volume;
+      } catch {
+        // ignore volume update errors
+      }
+    }
   }
 
   private async wait(ms: number) {
@@ -258,9 +266,18 @@ export class SoundController {
   }
 
   async stopAll() {
-    try {
-      this.previewPlayer?.pause();
-    } catch {}
+    this.clearTickRewindTimers(); 
+    try { this.previewPlayer?.pause(); } catch {}
+
+    for (const player of this.tickPool) {
+      try {
+      player.pause();
+        void player.seekTo(0, 0, 0);
+      } catch {
+        // ignore stop errors
+      }
+    }
+
     for (const slot of this.slots) {
       try {
         this.sounds[slot]?.pause();
@@ -271,6 +288,7 @@ export class SoundController {
   }
 
   async dispose() {
+    this.clearTickPool();
     try {
       this.previewPlayer?.remove();
     } catch {}
@@ -284,6 +302,8 @@ export class SoundController {
     }
     this.initialized = false;
   }
+
+
 }
 
 export const soundController = new SoundController();
