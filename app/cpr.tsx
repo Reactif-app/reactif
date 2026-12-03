@@ -117,8 +117,8 @@ export default function Cpr() {
   useFocusEffect(
     useCallback(() => {
       StatusBar.setHidden(false, "none");
-      metronomeController.setBpm(bpm);
-      if (!isMuted) {
+      metronomeController.setBpm(bpmRef.current);
+      if (!isMutedRef.current) {
         void metronomeController.start();
       }
 
@@ -127,7 +127,7 @@ export default function Cpr() {
         metronomeController.stop();
         void sessionController.stopAllSounds();
       };
-    }, [bpm, isMuted]),
+    }, []),
   );
 
   useFocusEffect(
