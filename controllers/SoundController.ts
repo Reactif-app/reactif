@@ -8,13 +8,13 @@ import {
   DEFAULT_SOUND_CHOICES,
   getSoundChoices,
   makeTimerSoundSlot,
+  METRONOME_SOUND_SLOT,
   ReminderSoundKind,
   resetSoundChoice,
   resetSoundChoices,
-  saveSoundChoice,
   SoundAssetName,
   SoundSlot,
-  TimerSoundKind,
+  TimerSoundKind
 } from "@/utils/soundChoices";
 
 export type SoundName = SoundSlot;
@@ -35,6 +35,11 @@ export class SoundController {
   };
   private initialized = false;
   private volume = 1;
+  private static readonly TICK_POOL_SIZE = 4;
+  private tickPool: AudioPlayer[] = [];
+  private tickPoolIndex = 0;
+  private tickRewindTimers = new Map<AudioPlayer, ReturnType<typeof setTimeout>>();
+
 
   private get slots() {
     return Object.keys(DEFAULT_SOUND_CHOICES) as SoundSlot[];
@@ -46,6 +51,24 @@ export class SoundController {
   }
 
   private async loadSlot(slot: SoundSlot) {
+    if (slot === METRONOME_SOUND_SLOT) {
+      this.clearTickPool();
+      const source = this.getSource(slot);
+
+      for (let i = 0; i < SoundController.TICK_POOL_SIZE; i += 1) {
+        try {
+          const player = createAudioPlayer(source, {
+            keepAudioSessionActive: true,
+          });
+          player.volume = this.volume;
+          this.tickPool.push(player);
+        } catch {
+          // ignore creation errors for individual pool slot
+        }
+      }
+      return;
+
+    }
     try {
       this.sounds[slot]?.remove();
     } catch {
@@ -53,13 +76,37 @@ export class SoundController {
     }
 
     try {
-      const player = createAudioPlayer(this.getSource(slot));
+      const player = createAudioPlayer(this.getSource(slot), {
+        keepAudioSessionActive: true,
+      });
       player.volume = this.volume;
       this.sounds[slot] = player;
     } catch {
       this.sounds[slot] = null;
     }
+
   }
+
+  private clearTickRewindTimers() {
+    for (const timer of this.tickRewindTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.tickRewindTimers.clear();
+  }
+
+  private clearTickPool() {
+    this.clearTickRewindTimers();
+    for (const player of this.tickPool) {
+      try {
+        player.remove();
+      } catch {
+        // ignore remove errors
+      }
+    }
+    this.tickPool = [];
+    this.tickPoolIndex = 0;
+  }
+
 
   async init() {
     if (this.initialized) return;
@@ -81,6 +128,10 @@ export class SoundController {
   }
 
   async play(slot: SoundSlot) {
+    if (slot === METRONOME_SOUND_SLOT) {
+      return this.playTick();
+    }
+
     if (!this.initialized) await this.init();
     const sound = this.sounds[slot];
     try {
@@ -92,6 +143,7 @@ export class SoundController {
       // ignore playback errors
     }
   }
+
 
   private previewPlayer: AudioPlayer | null = null;
 
@@ -151,16 +203,43 @@ export class SoundController {
     }
   }
 
-  async playTick() {
-    return this.play("tick");
-  }
+    async playTick() {
+    if (!this.initialized) await this.init();
+    if (this.tickPool.length === 0) return;
 
-  async setSoundChoice(slot: SoundSlot, assetName: SoundAssetName) {
-    this.choices = await saveSoundChoice(slot, assetName);
-    if (this.initialized) {
-      await this.loadSlot(slot);
+    // 1. Prend le lecteur courant dans la rotation (0 -> 1 -> 2 -> 3 -> 0)
+    const player = this.tickPool[this.tickPoolIndex];
+    this.tickPoolIndex = (this.tickPoolIndex + 1) % this.tickPool.length;
+
+    try {
+      // 2. Met à jour le volume seulement si besoin, puis joue TOUT DE SUITE (aucun await !)
+      if (player.volume !== this.volume) {
+        player.volume = this.volume;
+      }
+      player.play();
+
+      // 3. Planifie le rembobinage APRÈS la fin du son (en arrière-plan)
+      const previousTimer = this.tickRewindTimers.get(player);
+      if (previousTimer) {
+        clearTimeout(previousTimer);
+      }
+
+      const timer = setTimeout(() => {
+        this.tickRewindTimers.delete(player);
+        try {
+          player.pause();
+          void player.seekTo(0, 0, 0);
+        } catch {
+          // ignore rewind errors
+        }
+      }, 350);
+
+      this.tickRewindTimers.set(player, timer);
+    } catch {
+      // ignore playback errors
     }
   }
+
 
   async resetSoundChoice(slot: SoundSlot) {
     this.choices = await resetSoundChoice(slot);
