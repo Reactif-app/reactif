@@ -66,7 +66,7 @@ export class MetronomeController {
       const delay = Math.max(0, Math.round(nextTickAt - now));
       this.timer = setTimeout(loop, delay);
     }
-    loop;
+    loop();
   }
 
   async start() {
