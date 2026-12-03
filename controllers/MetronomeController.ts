@@ -4,7 +4,8 @@ import { soundController, SoundController } from "./SoundController";
 export class MetronomeController {
   private bpm = 100;
   private muted = true;
-  private timer: any = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private runId = 0;
   private initialized = false;
   private listeners = new Set<() => void>();
   private soundController!: SoundController;
@@ -26,6 +27,10 @@ export class MetronomeController {
     return () => this.listeners.delete(listener);
   };
 
+  private nomMs () {
+    return typeof performance !== "undefined" ? performance.now() : Date.now();
+  }
+
   private notify() {
     this.listeners.forEach((l) => l());
   }
@@ -36,50 +41,75 @@ export class MetronomeController {
 
   private stopTimer() {
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
   }
 
-  private startTimer() {
+  private startTimer(expectedRunId: number) {
     this.stopTimer();
     const interval = Math.round((60 / Math.max(1, this.bpm)) * 1000);
-    this.timer = setInterval(() => {
-      this.soundController.playTick();
-    }, interval);
+    let nextTickAt = this.nomMs();
+
+    const loop = () => {
+      if (expectedRunId !== this.runId || this.muted) return;
+
+      void this.soundController.playTick();
+
+      const now = this.nomMs();
+      nextTickAt += interval;
+
+      if (now - nextTickAt > interval * 0.5){
+        nextTickAt = now + interval;
+      }
+
+      const delay = Math.max(0, Math.round(nextTickAt - now));
+      this.timer = setTimeout(loop, delay);
+    }
+    loop();
   }
 
   async start() {
     if (this.muted) return;
-    await this.initIfNeeded();
-    this.startTimer();
+    const myRunId = ++this.runId;
+    await this.soundController.init();
+    if (myRunId !== this.runId || this.muted) return;
+
+    this.startTimer(myRunId);
     this.notify();
   }
 
+
   stop() {
+    this.runId += 1;
     this.stopTimer();
     this.notify();
   }
 
   async setBpm(bpm: number) {
+    if (this.bpm === bpm) return;
     this.bpm = bpm;
+
     if (!this.muted && this.timer) {
-      await this.initIfNeeded();
-      this.startTimer();
+      const myRunId = ++this.runId;
+      await this.soundController.init();
+      if (myRunId !== this.runId || this.muted) return;
+      this.startTimer(myRunId);
     }
     this.notify();
   }
+
 
   setMuted(muted: boolean) {
     this.muted = muted;
     if (muted) {
       this.stop();
     } else {
-      // fire-and-forget start
-      this.start();
+      void this.start();
     }
     this.notify();
   }
+
 
   getBpm() {
     return this.bpm;

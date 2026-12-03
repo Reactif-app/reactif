@@ -20,6 +20,7 @@ import { sessionStore } from "@/store/sessionStore";
 
 import { metronomeController } from "@/controllers/MetronomeController";
 import { sessionController } from "@/controllers/SessionController";
+import { soundController } from "@/controllers/SoundController";
 import { t } from "@/i18n";
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -94,8 +95,17 @@ export default function Cpr() {
       unsubscribe();
     };
   }, []);
+  const bpmRef = React.useRef(bpm);
+  const isMutedRef = React.useRef(isMuted);
+  bpmRef.current = bpm;
+  isMutedRef.current = isMuted;
 
-  // Update shared values
+
+// Update shared values, initialize soundController here to launch sounds directly without refresh
+  useEffect(() => {
+    void soundController.init();
+  }, []);
+
   useEffect(() => {
     metronomeController.setBpm(bpm);
   }, [bpm]);
@@ -107,8 +117,8 @@ export default function Cpr() {
   useFocusEffect(
     useCallback(() => {
       StatusBar.setHidden(false, "none");
-      metronomeController.setBpm(bpm);
-      if (!isMuted) {
+      metronomeController.setBpm(bpmRef.current);
+      if (!isMutedRef.current) {
         void metronomeController.start();
       }
 
@@ -117,7 +127,7 @@ export default function Cpr() {
         metronomeController.stop();
         void sessionController.stopAllSounds();
       };
-    }, [bpm, isMuted]),
+    }, []),
   );
 
   useFocusEffect(
