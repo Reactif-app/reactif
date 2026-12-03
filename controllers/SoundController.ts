@@ -12,6 +12,7 @@ import {
   ReminderSoundKind,
   resetSoundChoice,
   resetSoundChoices,
+  saveSoundChoice,
   SoundAssetName,
   SoundSlot,
   TimerSoundKind
@@ -248,6 +249,13 @@ export class SoundController {
     }
   }
 
+
+  async setSoundChoice(slot: SoundSlot, assetName: SoundAssetName) {    
+    this.choices = await saveSoundChoice(slot, assetName);     
+    if(this.initialized) {
+      await this.loadSlot(slot);
+    }
+  } 
 
   async resetSoundChoice(slot: SoundSlot) {
     this.choices = await resetSoundChoice(slot);
